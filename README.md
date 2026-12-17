@@ -1,36 +1,218 @@
-This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-app`](https://nextjs.org/docs/app/api-reference/cli/create-next-app).
+<p align="center"><img src="public/icon.svg" width="72" alt="Tallyproof logo"></p>
 
-## Getting Started
+# Tallyproof
 
-First, run the development server:
+**Every vote counted. Every count provable.**
 
-```bash
-npm run dev
-# or
-yarn dev
-# or
-pnpm dev
-# or
-bun dev
+Tallyproof is a verifiable, real-time e-voting platform. Organizers configure timed, multi-position elections with restricted voter access; eligible voters cast one atomic ballot, get a SHA-256 receipt, and can prove in public that their vote was counted — without anyone learning how they voted.
+
+| | |
+|---|---|
+| **Stack** | Next.js 16 (App Router, TypeScript) · Supabase Postgres + RLS · Supabase Realtime · Web Crypto (SHA-256) · jsPDF |
+| **Live demo** | https://tallyproof-amber.vercel.app/ |
+| **Schema + RLS** | [`supabase/migrations/`](supabase/migrations/) (`0001_tallyproof_schema.sql`, `0002_election_timezone.sql`) |
+| **Test evidence** | [`docs/evidence/`](docs/evidence/) |
+
+---
+
+## The problem
+
+Online elections usually fail in one of three ways:
+
+1. **Double voting** — the "vote" button is disabled in the browser, but two requests sent at once both get through.
+2. **Moving goalposts** — ballots are accepted outside the advertised window, or results leak early.
+3. **Blind trust** — voters have no way to check that their vote was counted.
+
+Tallyproof moves every rule into PostgreSQL. The browser is only a convenience.
+
+## What it does (task checklist)
+
+| # | Requirement | How Tallyproof does it |
+|---|---|---|
+| 1 | **Organizer console**: start/end times, multi-position candidates with manifestos, eligibility controls | `/organizer`: create drafts, set the voting window in a **selectable time zone** (defaults to the organizer's own), add positions and candidates with manifestos, choose **single-use invite codes** (generate, export CSV, revoke) or an **email allowlist** (magic-link sign-in). Publishing validates the ballot and **freezes** the election (RLS allows edits only while a draft). |
+| 2 | **Strict one vote per position at the DB layer; locked outside the window** | `cast_ballot()` runs in one transaction: it checks the window against the **database clock**, checks eligibility, then inserts into `ballot_casts` (PK `election_id, voter_id`) and `vote_participation` (PK `election_id, position_id, voter_id`). A concurrent duplicate blocks on the key and fails with `23505` → **HTTP 409**. Outside the window → **HTTP 403**. |
+| 3 | **SHA-256 receipt + public verification without revealing choices** | The receipt is `SHA-256("<election_id>:<server_salt>:<nonce>:<recorded_at>")`. The nonce comes from the voter's browser (Web Crypto), the database computes the hash (pgcrypto), and the browser **re-computes it** with Web Crypto to confirm a match. `/verify/<hash>` confirms existence, election, time and ledger position — never a voter or candidate. |
+| 4 | **Live turnout and results via Supabase Realtime; sealed-until-closed enforced server-side; certified results PDF** | `/e/<id>/live` subscribes to `receipts` inserts (Realtime) for live turnout and a per-hour chart. Results come from `get_results()`, which **refuses while a sealed election is open — for organizers too** (HTTP 403). Once closed, **Download certified results (PDF)** (jsPDF) adds a SHA-256 fingerprint of the tallies. |
+| 5 | **Automated checks: concurrent duplicates, expired ballots, unauthorized tally reads; deploy on Vercel** | `pnpm test` runs 42 checks, including 21 against the real migration in an in-process Postgres (PGlite). `pnpm verify:live` races real concurrent POSTs against your Supabase project or deployed app and writes JSON evidence. See [Deploy to Vercel](#deploy-to-vercel). |
+
+## Screenshots
+
+These are the UI/UX designs the app implements, rendered at **desktop (1280 px)** and **mobile (390 px)** widths. Source files are in [`docs/design/`](docs/design/); regenerate them with `pnpm design:screenshots`.
+
+| Screen | Desktop | Mobile |
+|---|---|---|
+| Organizer console | ![](docs/screenshots/desktop-01-organizer-console.png) | ![](docs/screenshots/mobile-01-organizer-console.png) |
+| Voter ballot | ![](docs/screenshots/desktop-02-voter-ballot.png) | ![](docs/screenshots/mobile-02-voter-ballot.png) |
+| Ballot locked (outside window) | ![](docs/screenshots/desktop-02b-voter-ballot-locked.png) | ![](docs/screenshots/mobile-02b-voter-ballot-locked.png) |
+| Vote receipt | ![](docs/screenshots/desktop-03-vote-receipt.png) | ![](docs/screenshots/mobile-03-vote-receipt.png) |
+| Verify receipt — found | ![](docs/screenshots/desktop-04-verify-receipt-found.png) | ![](docs/screenshots/mobile-04-verify-receipt-found.png) |
+| Verify receipt — not found | ![](docs/screenshots/desktop-04b-verify-receipt-not-found.png) | ![](docs/screenshots/mobile-04b-verify-receipt-not-found.png) |
+| Live turnout & results | ![](docs/screenshots/desktop-05-live-results.png) | ![](docs/screenshots/mobile-05-live-results.png) |
+| Results sealed | ![](docs/screenshots/desktop-05b-live-results-sealed.png) | ![](docs/screenshots/mobile-05b-live-results-sealed.png) |
+| Closed & certified | ![](docs/screenshots/desktop-05c-results-closed-certified.png) | ![](docs/screenshots/mobile-05c-results-closed-certified.png) |
+
+---
+
+## Architecture
+
+```
+Browser (Next.js client components)                Next.js server (Vercel)                 Supabase
+───────────────────────────────────                ───────────────────────                 ─────────────────────────────
+Ballot: picks + Web Crypto nonce ── POST /api/elections/:id/vote ──► rpc cast_ballot() ──► Postgres (SECURITY DEFINER)
+Receipt: re-hash with Web Crypto ◄── 201 {hash, salt, recordedAt} ◄─────────────────────    window · eligibility · PK checks
+Live: Realtime "receipts" INSERT ◄──────────────────────────────────────────────────────── supabase_realtime publication
+Live: GET /api/elections/:id/results ──────────────────────────► rpc get_results() ──────► 403 while sealed & open
+Verify: /verify/:hash (server) ────────────────────────────────► rpc verify_receipt() ───► hash → election/time/position only
+Organizer console ── supabase-js (user JWT) ───────────────────────────────────────────────► tables guarded by RLS
 ```
 
-Open [http://localhost:3000](http://localhost:3000) with your browser to see the result.
+### Data model and secrecy
 
-You can start editing the page by modifying `app/page.tsx`. The page auto-updates as you edit the file.
+| Table | Holds | Who can read | Who can write |
+|---|---|---|---|
+| `elections`, `positions`, `candidates` | Ballot definition | Anyone (published); owner (draft) | Owner, **draft only** |
+| `invite_codes` | Single-use codes | Owner | Owner may only flip `revoked`; minted and redeemed by functions |
+| `allowlist` | Approved emails | Owner | Owner |
+| `ballot_casts` | **Who** voted (PK `election_id, voter_id`) | **Nobody** | `cast_ballot()` only |
+| `vote_participation` | Who voted per position (PK `election_id, position_id, voter_id`) | **Nobody** | `cast_ballot()` only |
+| `votes` | **What** was voted: no voter id, no timestamp, random UUIDs | **Nobody** (tallies via `get_results()`) | `cast_ballot()` only |
+| `receipts` | Public ledger: hash, election, position, time | Anyone (published) | `cast_ballot()` only |
 
-This project uses [`next/font`](https://nextjs.org/docs/app/building-your-application/optimizing/fonts) to automatically optimize and load [Geist](https://vercel.com/font), a new font family for Vercel.
+"Who" and "what" share no key, so a vote cannot be joined back to a voter, even by the organizer.
 
-## Learn More
+### API
 
-To learn more about Next.js, take a look at the following resources:
+| Method & route | Success | Failure codes |
+|---|---|---|
+| `POST /api/elections/:id/vote` `{selections, nonce}` | `201` receipt | `401` signed out · `403` outside window / not eligible · `409` already voted · `400` invalid ballot · `404` unknown election |
+| `POST /api/elections/:id/redeem` `{code}` | `200` | `400` invalid or used code |
+| `GET /api/elections/:id/results` | `200` tallies | `403` sealed until close |
+| `GET /api/elections/:id/turnout` | `200` `{ballots, eligible}` | `404` |
+| `GET /api/receipts/:hash` | `200` `{found:true,…}` | `404` `{found:false}` · `400` malformed |
 
-- [Next.js Documentation](https://nextjs.org/docs) - learn about Next.js features and API.
-- [Learn Next.js](https://nextjs.org/learn) - an interactive Next.js tutorial.
+Route handlers accept the Supabase session cookie or `Authorization: Bearer <access token>` (used by the concurrency script). Custom SQLSTATEs (`TPW01`, `TPS01`, …) map to HTTP codes in [`src/lib/errors.ts`](src/lib/errors.ts).
 
-You can check out [the Next.js GitHub repository](https://github.com/vercel/next.js) - your feedback and contributions are welcome!
+---
 
-## Deploy on Vercel
+## Setup
 
-The easiest way to deploy your Next.js app is to use the [Vercel Platform](https://vercel.com/new?utm_medium=default-template&filter=next.js&utm_source=create-next-app&utm_campaign=create-next-app-readme) from the creators of Next.js.
+### Prerequisites
+- Node.js **20.9+** (developed on Node 24)
+- **pnpm** (`corepack enable pnpm`, or `npm install -g pnpm`)
+- A free [Supabase](https://supabase.com) project. **Do not enable paid billing.**
 
-Check out our [Next.js deployment documentation](https://nextjs.org/docs/app/building-your-application/deploying) for more details.
+### 1. Database
+1. In your Supabase project, open **SQL Editor** and run each file in [`supabase/migrations/`](supabase/migrations/) in order: paste [`0001_tallyproof_schema.sql`](supabase/migrations/0001_tallyproof_schema.sql), click **Run**, then do the same with [`0002_election_timezone.sql`](supabase/migrations/0002_election_timezone.sql).
+   With the Supabase CLI instead: `supabase link --project-ref <ref>` then `supabase db push`.
+2. **Authentication → Sign In / Providers**:
+   - Enable **Email** (organizers use email + password; allowlisted voters use magic links).
+   - Enable **Allow anonymous sign-ins** (invite-code voters get a temporary anonymous session).
+3. **Authentication → URL Configuration**: set **Site URL** to your app URL and add `http://localhost:3000/auth/callback` plus `https://<your-app>.vercel.app/auth/callback` to **Redirect URLs**.
+
+### 2. App
+```bash
+git clone https://github.com/<you>/tallyproof.git
+cd tallyproof
+pnpm install
+cp .env.example .env.local     # then fill in the Supabase URL and publishable key
+pnpm dev                       # http://localhost:3000
+```
+
+| Variable | Where it's used |
+|---|---|
+| `NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY` | App (browser + server). The publishable/anon key is safe to expose because RLS protects every table. |
+| `NEXT_PUBLIC_SITE_URL` | Demo output and links |
+| `SUPABASE_SERVICE_ROLE_KEY` | **Local scripts only** (creating test users). Never add it to Vercel or commit it. |
+
+### 3. Demo data (optional)
+```bash
+pnpm seed:demo
+```
+This prints an organizer login, the organizer-console, ballot and live-results links, and 10 invite codes.
+
+## Demo walkthrough
+
+**Organizer**
+1. Go to `/login` → **Create account** (or use the seeded login) → you land in the **Organizer console**.
+2. **New election**: give it a title, pick its **time zone** (it starts as your browser's), and set an opening/closing time in that zone → **Create draft**.
+3. **Positions & candidates**: add positions (e.g. President, Treasurer); add at least two candidates each, with a short manifesto.
+4. **Who can vote**: either **Generate codes** (then **Export CSV** to hand them out) or paste an **email allowlist**.
+5. **Results visibility**: leave **Sealed until closed** on to hide tallies until the end.
+6. **Publish election**, then copy the voter link.
+
+**Voter**
+1. Open the voter link `/e/<id>` and enter an invite code (or request an email magic link).
+2. Pick one candidate per position → **Cast my vote**.
+3. On the receipt page, copy the hash or **Download receipt PDF**; "Checked in your browser" confirms the Web Crypto re-hash matches.
+4. Open `/verify` and paste the hash → **Receipt found**. Try casting again: you get **"already voted" (409)**.
+
+**Everyone**: `/e/<id>/live` updates turnout in real time. When the window closes, sealed results unlock and **Download certified results (PDF)** appears.
+
+---
+
+## Tests and verification
+
+### `pnpm test` — no Supabase needed (42 checks)
+- [`tests/db/voting.test.ts`](tests/db/voting.test.ts) loads the **real migrations** into an in-process PostgreSQL ([PGlite](https://pglite.dev)), with a small stand-in for Supabase's `auth` schema and the `anon`/`authenticated` roles. It then runs, as each role:
+  - duplicate submissions → exactly one accepted, the other `23505`; vote rows never doubled
+  - before-window, **expired** and draft ballots rejected (`TPW01` / `TPN01`)
+  - ineligible voters, reused invite codes and signed-out callers rejected
+  - **direct reads of `votes` / `ballot_casts` refused for voters and organizers** (`42501`); sealed `get_results()` refused while open, even for the organizer (`TPS01`)
+  - the receipt hash equals SHA-256 of its published inputs, and lookups expose no voter or candidate ids
+  - published elections are immutable; only organizers can mint codes; publish validates the ballot
+  - election time zones must be real IANA names (`22023` otherwise) and can only change while a draft
+- [`tests/unit/lib.test.ts`](tests/unit/lib.test.ts) covers Web Crypto receipts, error→HTTP mapping, window logic, time-zone conversion (including daylight saving) and labels, and result grouping.
+
+Latest run: [`docs/evidence/test-results.txt`](docs/evidence/test-results.txt) — **42 / 42 passed**.
+
+### `pnpm verify:live` — against your real Supabase project (pre-flight + acceptance)
+```bash
+pnpm verify:live                                      # races 5 simultaneous RPC calls over PostgREST
+BASE_URL=http://localhost:3000 pnpm verify:live       # races 5 simultaneous HTTP POSTs to the running app
+BASE_URL=https://<your-app>.vercel.app pnpm verify:live
+```
+The script creates throw-away users and elections. It fires **5 identical votes at the same instant** and asserts exactly one `201` and four `409`. It also checks that votes before or after the window get `403`, that sealed and direct tally reads are refused, and that receipt lookups don't leak choices. Results are written to `docs/evidence/verify-live-<timestamp>.json`; commit that file as your concurrency evidence.
+
+### Other checks
+```bash
+pnpm lint
+pnpm typecheck
+pnpm build
+```
+
+## Deploy to Vercel
+1. Push this repository to a **public** GitHub repo.
+2. In Vercel: **Add New → Project →** import the repo (framework is detected as Next.js).
+3. Add environment variables `NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY` and `NEXT_PUBLIC_SITE_URL` (your Vercel URL). **Do not** add the service-role key.
+4. Deploy, add `https://<your-app>.vercel.app/auth/callback` to Supabase redirect URLs, then run `BASE_URL=https://<your-app>.vercel.app pnpm verify:live` and commit the evidence file.
+
+## Project structure
+```
+src/
+  app/                    routes: / · /login · /organizer · /organizer/[id] · /e/[id] · /e/[id]/receipt · /e/[id]/live · /verify · /verify/[hash]
+    api/                  route handlers: vote · redeem · results · turnout · receipts
+  components/             header, logo, chips, icons, skeletons
+  lib/                    receipt (Web Crypto), errors, election helpers, datetime + timezones, pdf (jsPDF), supabase clients
+  proxy.ts                refreshes the Supabase session cookie (Next 16 "proxy", formerly middleware)
+supabase/migrations/      schema, constraints, RLS policies, functions, realtime publication
+tests/db/                 migration tests on PGlite      tests/unit/   library tests
+scripts/                  verify-live.mjs (concurrency evidence) · seed-demo.mjs
+docs/design/              UI/UX design source        docs/screenshots/   desktop-* and mobile-* renders
+docs/evidence/            test results and live verification JSON
+tools/design-snapshots/   renders docs/design → docs/screenshots
+```
+
+## Known limits
+- **Receipts live in the voting tab.** The server deliberately keeps no voter→receipt link, so a voter who closes the tab without copying the hash or PDF can't recover it.
+- **Timing correlation.** Receipts are public and ordered. Someone who can watch a voter at the exact moment they vote could match them to a ledger position, though not to a choice. `votes` rows carry no timestamp, so choices stay unlinkable.
+- **Anonymous sessions.** Invite-code voters use Supabase anonymous auth. Clearing browser storage after redeeming a code (but before voting) loses that session, and the organizer must revoke the code and issue a new one.
+- **Not a government-grade system.** There is no end-to-end verifiable encryption (e.g. homomorphic tallying), no coercion resistance, and the database operator (service role) is trusted.
+- **One choice per position.** Ranked-choice and multi-seat positions are out of scope.
+- **Turnout chart** loads at most 10,000 receipt timestamps per election, and displays it in the election's time zone.
+- **PGlite tests** run on a single connection, so concurrency there is serialised. True parallel races are covered by `pnpm verify:live` against real Postgres.
+
+## Credits and attribution
+- UI/UX and branding are original work for this project (designs in `docs/design/`).
+- Fonts: [IBM Plex Sans & Mono](https://github.com/IBM/plex) (SIL Open Font License), via Fontsource.
+- [Supabase](https://supabase.com) (Postgres, Auth, Realtime), [Next.js](https://nextjs.org), [jsPDF](https://github.com/parallax/jsPDF), [PGlite](https://pglite.dev) for tests.
+- All names, candidates and election data in the designs, seeds and tests are synthetic.

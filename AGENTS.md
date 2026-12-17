@@ -29,7 +29,7 @@ Tallyproof is a verifiable e-voting app: Next.js 16 (App Router, TypeScript) + S
 - Never hard-code keys, tokens, passwords, or project refs in source, tests, docs, or commit messages. Never paste secrets into external services.
 - `scripts/` is committed to git but excluded from Vercel deploys via `.vercelignore`. Keep it listed there, and never import from it in `src/` or `tests/`.
 - `SUPABASE_SERVICE_ROLE_KEY` bypasses RLS: it is for local scripts in `scripts/` only. Never import it into `src/`, client components, or anything sent to the browser or Vercel.
-- `npm run verify:live` and `npm run seed:demo` load `.env.local` and hit the real Supabase project. Ask before running them.
+- `pnpm verify:live` and `pnpm seed:demo` load `.env.local` and hit the real Supabase project. Ask before running them.
 
 ### Database and security
 
@@ -39,7 +39,7 @@ Tallyproof is a verifiable e-voting app: Next.js 16 (App Router, TypeScript) + S
 
 ### Workflow
 
-- Package manager: `npm` (see README). Do not add or swap package managers or lockfiles without asking.
-- Before calling work done, run: `npm run lint`, `npm run typecheck`, `npm test`.
-- Database tests (`npm run test:db`) run against an in-process PGlite; keep them independent of any real project.
+- Package manager: `pnpm` (see README). Use `pnpm install` / `pnpm <script>`; do not use npm or yarn, and do not add or swap lockfiles without asking.
+- Before calling work done, run: `pnpm lint`, `pnpm typecheck`, `pnpm test`.
+- Database tests (`pnpm test:db`) run against an in-process PGlite; keep them independent of any real project.
 - Do not commit, push, or deploy unless the user asks. Never commit env files or `docs/evidence/` output the user has not chosen to submit.
