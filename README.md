@@ -33,7 +33,7 @@ Tallyproof moves every rule into PostgreSQL. The browser is only a convenience.
 | 2 | **Strict one vote per position at the DB layer; locked outside the window** | `cast_ballot()` runs in one transaction: it checks the window against the **database clock**, checks eligibility, then inserts into `ballot_casts` (PK `election_id, voter_id`) and `vote_participation` (PK `election_id, position_id, voter_id`). A concurrent duplicate blocks on the key and fails with `23505` → **HTTP 409**. Outside the window → **HTTP 403**. |
 | 3 | **SHA-256 receipt + public verification without revealing choices** | The receipt is `SHA-256("<election_id>:<server_salt>:<nonce>:<recorded_at>")`. The nonce comes from the voter's browser (Web Crypto), the database computes the hash (pgcrypto), and the browser **re-computes it** with Web Crypto to confirm a match. `/verify/<hash>` confirms existence, election, time and ledger position — never a voter or candidate. |
 | 4 | **Live turnout and results via Supabase Realtime; sealed-until-closed enforced server-side; certified results PDF** | `/e/<id>/live` subscribes to `receipts` inserts (Realtime) for live turnout and a per-hour chart. Results come from `get_results()`, which **refuses while a sealed election is open — for organizers too** (HTTP 403). Once closed, **Download certified results (PDF)** (jsPDF) adds a SHA-256 fingerprint of the tallies. |
-| 5 | **Automated checks: concurrent duplicates, expired ballots, unauthorized tally reads; deploy on Vercel** | `pnpm test` runs 42 checks, including 21 against the real migration in an in-process Postgres (PGlite). `pnpm verify:live` races real concurrent POSTs against your Supabase project or deployed app and writes JSON evidence. See [Deploy to Vercel](#deploy-to-vercel). |
+| 5 | **Automated checks: concurrent duplicates, expired ballots, unauthorized tally reads; deploy on Vercel** | `pnpm test` runs 51 checks, including 21 against the real migration in an in-process Postgres (PGlite). `pnpm verify:live` races real concurrent POSTs against your Supabase project or deployed app and writes JSON evidence. See [Deploy to Vercel](#deploy-to-vercel). |
 
 ## Screenshots
 
@@ -89,6 +89,12 @@ Organizer console ── supabase-js (user JWT) ──────────�
 | `GET /api/elections/:id/results` | `200` tallies | `403` sealed until close |
 | `GET /api/elections/:id/turnout` | `200` `{ballots, eligible}` | `404` |
 | `GET /api/receipts/:hash` | `200` `{found:true,…}` | `404` `{found:false}` · `400` malformed |
+| `GET /api/elections?page=N` | `200` published elections, 10 per page | — |
+| `GET /api/elections?scope=mine&page=N` | `200` your elections (drafts included), 10 per page | `401` signed out · `400` unknown scope |
+| `GET /api/elections/:id/invite-codes?page=N` | `200` codes, 10 per page, newest first, plus `redeemed` count | `401` signed out · `403` not your election |
+| `GET /api/elections/:id/invite-codes?format=csv` | `200` every code as CSV | `401` · `403` |
+
+List endpoints return `{ items, page, pageSize, total, totalPages }`. `page` starts at 1; a missing or invalid value means page 1, and a page past the end returns the last page. The UI pages the same way: published elections on `/`, your elections on `/organizer` and in the editor sidebar, and invite codes in the editor all show 10 per page.
 
 Route handlers accept the Supabase session cookie or `Authorization: Bearer <access token>` (used by the concurrency script). Custom SQLSTATEs (`TPW01`, `TPS01`, …) map to HTTP codes in [`src/lib/errors.ts`](src/lib/errors.ts).
 
@@ -111,22 +117,36 @@ Route handlers accept the Supabase session cookie or `Authorization: Bearer <acc
 
 ### 2. App
 ```bash
-git clone https://github.com/<you>/tallyproof.git
+git clone --depth 1 https://github.com/eva003n/tallyproof.git
 cd tallyproof
 pnpm install
-cp .env.example .env.local     # then fill in the Supabase URL and publishable key
-pnpm dev                       # http://localhost:3000
+cp .env.example .env.local     # local settings: NEXT_PUBLIC_SITE_URL=http://localhost:3000
+cp .env.example .env.prod      # live settings:  NEXT_PUBLIC_SITE_URL=https://<your-app>.vercel.app
+pnpm dev                       # http://localhost:3000 (Next.js loads .env.local automatically)
 ```
+
+Each command loads one env file. Fill in **every** variable in `.env.prod`: Next.js also reads `.env.local`, so anything missing from `.env.prod` would quietly fall back to the local value. `build:live` / `start:live` check for this first and stop if a variable is missing or still points at localhost.
+
+| Command | Env file | Talks to |
+|---|---|---|
+| `pnpm dev` | `.env.local` | local app at http://localhost:3000 |
+| `pnpm build:live`, `pnpm start:live` | `.env.prod` | production build of the app, run on your machine with live settings |
+| `pnpm seed:local` / `pnpm seed:live` | `.env.local` / `.env.prod` | creates demo data and prints links for that site |
+| `pnpm verify:local` / `pnpm verify:live` | `.env.local` / `.env.prod` | races votes against that site's app |
+| `pnpm build`, `pnpm start` | none of these (Vercel's own environment variables) | used by Vercel |
+
+Neither env file is committed or uploaded to Vercel (`.gitignore` and `.vercelignore`). On Vercel, set the variables in the project settings instead.
 
 | Variable | Where it's used |
 |---|---|
 | `NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY` | App (browser + server). The publishable/anon key is safe to expose because RLS protects every table. |
-| `NEXT_PUBLIC_SITE_URL` | Demo output and links |
+| `NEXT_PUBLIC_SITE_URL` | The site's own URL: demo links, and the app that `verify:*` targets. `localhost` in `.env.local`, your Vercel URL in `.env.prod` |
 | `SUPABASE_SERVICE_ROLE_KEY` | **Local scripts only** (creating test users). Never add it to Vercel or commit it. |
 
 ### 3. Demo data (optional)
 ```bash
-pnpm seed:demo
+pnpm seed:local      # demo data via .env.local
+pnpm seed:live       # demo data via .env.prod (writes to the live project)
 ```
 This prints an organizer login, the organizer-console, ballot and live-results links, and 10 invite codes.
 
@@ -152,7 +172,7 @@ This prints an organizer login, the organizer-console, ballot and live-results l
 
 ## Tests and verification
 
-### `pnpm test` — no Supabase needed (42 checks)
+### `pnpm test` — no Supabase needed (51 checks)
 - [`tests/db/voting.test.ts`](tests/db/voting.test.ts) loads the **real migrations** into an in-process PostgreSQL ([PGlite](https://pglite.dev)), with a small stand-in for Supabase's `auth` schema and the `anon`/`authenticated` roles. It then runs, as each role:
   - duplicate submissions → exactly one accepted, the other `23505`; vote rows never doubled
   - before-window, **expired** and draft ballots rejected (`TPW01` / `TPN01`)
@@ -162,15 +182,17 @@ This prints an organizer login, the organizer-console, ballot and live-results l
   - published elections are immutable; only organizers can mint codes; publish validates the ballot
   - election time zones must be real IANA names (`22023` otherwise) and can only change while a draft
 - [`tests/unit/lib.test.ts`](tests/unit/lib.test.ts) covers Web Crypto receipts, error→HTTP mapping, window logic, time-zone conversion (including daylight saving) and labels, and result grouping.
+- [`tests/unit/pagination.test.ts`](tests/unit/pagination.test.ts) covers the 10-per-page paging: page parsing, page ranges, the pager's page numbers, and clamping a page past the end.
 
-Latest run: [`docs/evidence/test-results.txt`](docs/evidence/test-results.txt) — **42 / 42 passed**.
+Latest run: [`docs/evidence/test-results.txt`](docs/evidence/test-results.txt) — **51 / 51 passed**.
 
-### `pnpm verify:live` — against your real Supabase project (pre-flight + acceptance)
+### `pnpm verify:local` / `pnpm verify:live` — against your real Supabase project (pre-flight + acceptance)
 ```bash
-pnpm verify:live                                      # races 5 simultaneous RPC calls over PostgREST
-BASE_URL=http://localhost:3000 pnpm verify:live       # races 5 simultaneous HTTP POSTs to the running app
-BASE_URL=https://<your-app>.vercel.app pnpm verify:live
+pnpm verify:local         # .env.local: races 5 simultaneous HTTP POSTs to the local app (run `pnpm dev` first)
+pnpm verify:live          # .env.prod:  races 5 simultaneous HTTP POSTs to the live site
+pnpm verify:live --rpc    # skip the app: race RPC calls straight at Supabase (PostgREST)
 ```
+The app URL comes from `NEXT_PUBLIC_SITE_URL` in that env file. Set `BASE_URL` to aim somewhere else.
 The script creates throw-away users and elections. It fires **5 identical votes at the same instant** and asserts exactly one `201` and four `409`. It also checks that votes before or after the window get `403`, that sealed and direct tally reads are refused, and that receipt lookups don't leak choices. Results are written to `docs/evidence/verify-live-<timestamp>.json`; commit that file as your concurrency evidence.
 
 ### Other checks
@@ -184,7 +206,7 @@ pnpm build
 1. Push this repository to a **public** GitHub repo.
 2. In Vercel: **Add New → Project →** import the repo (framework is detected as Next.js).
 3. Add environment variables `NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY` and `NEXT_PUBLIC_SITE_URL` (your Vercel URL). **Do not** add the service-role key.
-4. Deploy, add `https://<your-app>.vercel.app/auth/callback` to Supabase redirect URLs, then run `BASE_URL=https://<your-app>.vercel.app pnpm verify:live` and commit the evidence file.
+4. Deploy, add `https://<your-app>.vercel.app/auth/callback` to Supabase redirect URLs, then run `pnpm verify:live` (it targets `NEXT_PUBLIC_SITE_URL` from `.env.prod`) and commit the evidence file.
 
 ## Project structure
 ```
@@ -192,7 +214,7 @@ src/
   app/                    routes: / · /login · /organizer · /organizer/[id] · /e/[id] · /e/[id]/receipt · /e/[id]/live · /verify · /verify/[hash]
     api/                  route handlers: vote · redeem · results · turnout · receipts
   components/             header, logo, chips, icons, skeletons
-  lib/                    receipt (Web Crypto), errors, election helpers, datetime + timezones, pdf (jsPDF), supabase clients
+  lib/                    receipt (Web Crypto), errors, election helpers, datetime + timezones, pagination + paginated lists, pdf (jsPDF), supabase clients
   proxy.ts                refreshes the Supabase session cookie (Next 16 "proxy", formerly middleware)
 supabase/migrations/      schema, constraints, RLS policies, functions, realtime publication
 tests/db/                 migration tests on PGlite      tests/unit/   library tests

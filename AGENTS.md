@@ -29,7 +29,8 @@ Tallyproof is a verifiable e-voting app: Next.js 16 (App Router, TypeScript) + S
 - Never hard-code keys, tokens, passwords, or project refs in source, tests, docs, or commit messages. Never paste secrets into external services.
 - `scripts/` is committed to git but excluded from Vercel deploys via `.vercelignore`. Keep it listed there, and never import from it in `src/` or `tests/`.
 - `SUPABASE_SERVICE_ROLE_KEY` bypasses RLS: it is for local scripts in `scripts/` only. Never import it into `src/`, client components, or anything sent to the browser or Vercel.
-- `pnpm verify:live` and `pnpm seed:demo` load `.env.local` and hit the real Supabase project. Ask before running them.
+- Env files map to commands: `.env.local` → `dev`, `seed:local`, `verify:local`; `.env.prod` → `build:live`, `start:live`, `seed:live`, `verify:live`. Plain `build`/`start` are for Vercel and use its env vars. Keep this mapping when adding scripts: `node --env-file=<file>`, never by reading the file.
+- `seed:*` and `verify:*` write to a real Supabase project; `*:live` targets production. Ask before running any of them.
 
 ### Database and security
 
