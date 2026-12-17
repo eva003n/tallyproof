@@ -2,8 +2,9 @@ import { describe, it, expect } from 'vitest';
 import { createHash } from 'node:crypto';
 import { computeReceiptHash, groupHash, newNonce, normalizeHash, receiptPreimage } from '@/lib/receipt';
 import { mapDbError } from '@/lib/errors';
-import { formatDuration, groupResults, hourlyBuckets, windowState } from '@/lib/election';
+import { formatDuration, formatWindow, groupResults, hourlyBuckets, windowState } from '@/lib/election';
 import { isoToLocalInput, localInputToIso } from '@/lib/datetime';
+import { isValidTimeZone, listTimeZones, timeZoneAbbr, timeZoneOptionLabel, utcOffset } from '@/lib/timezones';
 
 describe('receipt (Web Crypto)', () => {
   it('matches Node SHA-256 for the documented preimage', async () => {
@@ -64,5 +65,33 @@ describe('time zone conversion', () => {
     const iso = localInputToIso('2027-02-10T09:00', 'Asia/Karachi');
     expect(iso).toBe('2027-02-10T04:00:00.000Z');
     expect(isoToLocalInput(iso, 'Asia/Karachi')).toBe('2027-02-10T09:00');
+  });
+
+  it('converts in any selected zone, including daylight saving', () => {
+    expect(localInputToIso('2027-01-15T09:00', 'America/New_York')).toBe('2027-01-15T14:00:00.000Z'); // EST, UTC-5
+    expect(localInputToIso('2027-07-15T09:00', 'America/New_York')).toBe('2027-07-15T13:00:00.000Z'); // EDT, UTC-4
+    expect(localInputToIso('2027-02-10T09:00', 'UTC')).toBe('2027-02-10T09:00:00.000Z');
+    expect(isoToLocalInput('2027-02-10T06:00:00.000Z', 'Africa/Nairobi')).toBe('2027-02-10T09:00');
+  });
+});
+
+describe('time zone labels', () => {
+  it('lists zones with UTC first and validates names', () => {
+    const zones = listTimeZones();
+    expect(zones[0]).toBe('UTC');
+    expect(zones).toContain('Asia/Karachi');
+    expect(isValidTimeZone('Europe/Berlin')).toBe(true);
+    expect(isValidTimeZone('Mars/Olympus')).toBe(false);
+  });
+
+  it('labels offsets and abbreviations for the selected zone', () => {
+    const jan = new Date('2027-01-15T12:00:00Z');
+    expect(utcOffset('Asia/Karachi', jan)).toBe('UTC+05:00');
+    expect(utcOffset('UTC', jan)).toBe('UTC+00:00');
+    expect(timeZoneOptionLabel('America/New_York', jan)).toBe('America/New York (UTC-05:00)');
+    expect(timeZoneAbbr('Asia/Karachi', jan)).toBe('PKT');
+    expect(timeZoneAbbr('America/New_York', jan)).toBe('EST');
+    expect(formatWindow({ starts_at: '2027-01-15T14:00:00Z', ends_at: '2027-01-15T22:00:00Z', timezone: 'America/New_York' }))
+      .toBe('15 Jan 2027 · 09:00–17:00 EST');
   });
 });

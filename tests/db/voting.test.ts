@@ -226,3 +226,29 @@ describe('organizer permissions', () => {
     expect(await sqlState(as(db, organizer, (tx) => tx.query('select publish_election($1)', [b.election])))).toBeNull();
   });
 });
+
+describe('election time zone', () => {
+  const create = (tz: string) => as(db, organizer, (tx) => tx.query<{ id: string }>(
+    `insert into elections (organizer_id, title, starts_at, ends_at, timezone)
+     values ($1, 'Zoned', now() + interval '1 hour', now() + interval '2 hours', $2) returning id`, [organizer.id, tz]));
+
+  it('accepts IANA zones the organizer picks', async () => {
+    for (const tz of ['America/New_York', 'Europe/London', 'Asia/Kolkata', 'UTC']) expect(await sqlState(create(tz))).toBeNull();
+  });
+
+  it('rejects unknown or non-IANA zone names', async () => {
+    for (const tz of ['Mars/Olympus', 'UTC+5', 'posix/Asia/Karachi', '']) expect(await sqlState(create(tz))).toBe('22023');
+  });
+
+  it('lets the organizer change the zone of a draft, not a published election', async () => {
+    const draft = (await create('Asia/Karachi')).rows[0].id;
+    await as(db, organizer, (tx) => tx.query(`update elections set timezone = 'Africa/Nairobi' where id = $1`, [draft]));
+    const r = await asAdmin(db, (tx) => tx.query<{ timezone: string }>('select timezone from elections where id = $1', [draft]));
+    expect(r.rows[0].timezone).toBe('Africa/Nairobi');
+
+    const pub = await makeElection({ startsIn: '1 hour', endsIn: '2 hours' });
+    await as(db, organizer, (tx) => tx.query(`update elections set timezone = 'Africa/Nairobi' where id = $1`, [pub.election]));
+    const p = await asAdmin(db, (tx) => tx.query<{ timezone: string }>('select timezone from elections where id = $1', [pub.election]));
+    expect(p.rows[0].timezone).toBe('Asia/Karachi');
+  });
+});

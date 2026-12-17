@@ -3,7 +3,7 @@
 // can be exercised in CI without a Supabase project.
 import { PGlite } from '@electric-sql/pglite';
 import { pgcrypto } from '@electric-sql/pglite/contrib/pgcrypto';
-import { readFileSync } from 'node:fs';
+import { readdirSync, readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 
 const SUPABASE_STUB = `
@@ -33,11 +33,14 @@ export async function createDb() {
   await db.exec(SUPABASE_STUB);
   // Supabase grants table privileges to anon/authenticated by default; the
   // migration then revokes what it must. Mirror that order.
-  const migration = readFileSync(resolve(__dirname, '../../supabase/migrations/0001_tallyproof_schema.sql'), 'utf8');
-  const [beforeGrants, afterGrants] = splitAtRls(migration);
+  const dir = resolve(__dirname, '../../supabase/migrations');
+  const [first, ...rest] = readdirSync(dir).filter((f) => f.endsWith('.sql')).sort();
+  const [beforeGrants, afterGrants] = splitAtRls(readFileSync(resolve(dir, first), 'utf8'));
   await db.exec(beforeGrants);
   await db.exec(GRANTS);
   await db.exec(afterGrants);
+  // Later migrations apply in filename order, as `supabase db push` does.
+  for (const file of rest) await db.exec(readFileSync(resolve(dir, file), 'utf8'));
   return db;
 }
 

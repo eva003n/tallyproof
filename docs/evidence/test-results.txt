@@ -1,39 +1,45 @@
-# npm test — 2026-12-16T05:35Z — Node v24.22.2
- ✓ tests/unit/lib.test.ts > receipt (Web Crypto) > matches Node SHA-256 for the documented preimage 9ms
- ✓ tests/unit/lib.test.ts > receipt (Web Crypto) > generates 64-hex nonces that differ 2ms
- ✓ tests/unit/lib.test.ts > receipt (Web Crypto) > normalizes pasted hashes 1ms
- ✓ tests/unit/lib.test.ts > error mapping > TPW01 → 403 0ms
- ✓ tests/unit/lib.test.ts > error mapping > TPE01 → 403 0ms
+# pnpm test — 2026-12-17T16:45Z — Node v24.22.2
+ ✓ tests/unit/lib.test.ts > receipt (Web Crypto) > matches Node SHA-256 for the documented preimage 16ms
+ ✓ tests/unit/lib.test.ts > receipt (Web Crypto) > generates 64-hex nonces that differ 6ms
+ ✓ tests/unit/lib.test.ts > receipt (Web Crypto) > normalizes pasted hashes 2ms
+ ✓ tests/unit/lib.test.ts > error mapping > TPW01 → 403 1ms
+ ✓ tests/unit/lib.test.ts > error mapping > TPE01 → 403 1ms
  ✓ tests/unit/lib.test.ts > error mapping > TPS01 → 403 0ms
  ✓ tests/unit/lib.test.ts > error mapping > 23505 → 409 0ms
  ✓ tests/unit/lib.test.ts > error mapping > TPE02 → 400 0ms
  ✓ tests/unit/lib.test.ts > error mapping > TPV01 → 400 0ms
- ✓ tests/unit/lib.test.ts > error mapping > TPA01 → 401 0ms
+ ✓ tests/unit/lib.test.ts > error mapping > TPA01 → 401 1ms
  ✓ tests/unit/lib.test.ts > error mapping > TPN01 → 404 0ms
  ✓ tests/unit/lib.test.ts > error mapping > XX000 → 500 0ms
- ✓ tests/unit/lib.test.ts > error mapping > duplicate vote reads as already voted 0ms
- ✓ tests/unit/lib.test.ts > election helpers > computes window state 0ms
- ✓ tests/unit/lib.test.ts > election helpers > formats durations 0ms
- ✓ tests/unit/lib.test.ts > election helpers > buckets receipts per hour in PKT 45ms
- ✓ tests/unit/lib.test.ts > election helpers > groups and orders results 1ms
- ✓ tests/unit/lib.test.ts > time zone conversion > round-trips PKT (UTC+5) datetime-local values 4ms
- ✓ tests/db/voting.test.ts > one vote per voter (atomic, DB-level) > accepts the first ballot and rejects duplicates with unique_violation 114ms
- ✓ tests/db/voting.test.ts > one vote per voter (atomic, DB-level) > a single code cannot be redeemed by two voters 20ms
- ✓ tests/db/voting.test.ts > one vote per voter (atomic, DB-level) > rejects ballots that skip a position or pick a candidate from another position 26ms
- ✓ tests/db/voting.test.ts > voting window (enforced by the database clock) > rejects ballots before the window opens 17ms
- ✓ tests/db/voting.test.ts > voting window (enforced by the database clock) > rejects ballots after the window closes (expired ballot) 17ms
- ✓ tests/db/voting.test.ts > voting window (enforced by the database clock) > rejects ballots for unpublished (draft) elections 8ms
- ✓ tests/db/voting.test.ts > eligibility > rejects voters without a redeemed invite code 9ms
- ✓ tests/db/voting.test.ts > eligibility > allowlist mode admits listed emails only 19ms
- ✓ tests/db/voting.test.ts > eligibility > rejects anonymous (signed-out) callers 9ms
- ✓ tests/db/voting.test.ts > tally secrecy > nobody can read the votes table directly — not voters, not organizers 16ms
- ✓ tests/db/voting.test.ts > tally secrecy > sealed results are refused while voting is open, even for the organizer 20ms
- ✓ tests/db/voting.test.ts > tally secrecy > sealed results unlock once the window has closed 16ms
- ✓ tests/db/voting.test.ts > tally secrecy > unsealed results are live 18ms
- ✓ tests/db/voting.test.ts > tally secrecy > a published election can no longer be edited 8ms
- ✓ tests/db/voting.test.ts > receipts > the receipt hash is SHA-256 of its published inputs and verifies without revealing choices 26ms
- ✓ tests/db/voting.test.ts > organizer permissions > anonymous voter sessions cannot create elections 3ms
- ✓ tests/db/voting.test.ts > organizer permissions > only the organizer can mint invite codes 15ms
- ✓ tests/db/voting.test.ts > organizer permissions > publish_election validates the ballot 19ms
+ ✓ tests/unit/lib.test.ts > error mapping > duplicate vote reads as already voted 1ms
+ ✓ tests/unit/lib.test.ts > election helpers > computes window state 2ms
+ ✓ tests/unit/lib.test.ts > election helpers > formats durations 1ms
+ ✓ tests/unit/lib.test.ts > election helpers > buckets receipts per hour in PKT 92ms
+ ✓ tests/unit/lib.test.ts > election helpers > groups and orders results 2ms
+ ✓ tests/unit/lib.test.ts > time zone conversion > round-trips PKT (UTC+5) datetime-local values 8ms
+ ✓ tests/unit/lib.test.ts > time zone conversion > converts in any selected zone, including daylight saving 10ms
+ ✓ tests/unit/lib.test.ts > time zone labels > lists zones with UTC first and validates names 22ms
+ ✓ tests/unit/lib.test.ts > time zone labels > labels offsets and abbreviations for the selected zone 10ms
+ ✓ tests/db/voting.test.ts > one vote per voter (atomic, DB-level) > accepts the first ballot and rejects duplicates with unique_violation 206ms
+ ✓ tests/db/voting.test.ts > one vote per voter (atomic, DB-level) > a single code cannot be redeemed by two voters 74ms
+ ✓ tests/db/voting.test.ts > one vote per voter (atomic, DB-level) > rejects ballots that skip a position or pick a candidate from another position 97ms
+ ✓ tests/db/voting.test.ts > voting window (enforced by the database clock) > rejects ballots before the window opens 59ms
+ ✓ tests/db/voting.test.ts > voting window (enforced by the database clock) > rejects ballots after the window closes (expired ballot) 64ms
+ ✓ tests/db/voting.test.ts > voting window (enforced by the database clock) > rejects ballots for unpublished (draft) elections 62ms
+ ✓ tests/db/voting.test.ts > eligibility > rejects voters without a redeemed invite code 63ms
+ ✓ tests/db/voting.test.ts > eligibility > allowlist mode admits listed emails only 66ms
+ ✓ tests/db/voting.test.ts > eligibility > rejects anonymous (signed-out) callers 54ms
+ ✓ tests/db/voting.test.ts > tally secrecy > nobody can read the votes table directly — not voters, not organizers 20ms
+ ✓ tests/db/voting.test.ts > tally secrecy > sealed results are refused while voting is open, even for the organizer 58ms
+ ✓ tests/db/voting.test.ts > tally secrecy > sealed results unlock once the window has closed 64ms
+ ✓ tests/db/voting.test.ts > tally secrecy > unsealed results are live 76ms
+ ✓ tests/db/voting.test.ts > tally secrecy > a published election can no longer be edited 61ms
+ ✓ tests/db/voting.test.ts > receipts > the receipt hash is SHA-256 of its published inputs and verifies without revealing choices 77ms
+ ✓ tests/db/voting.test.ts > organizer permissions > anonymous voter sessions cannot create elections 49ms
+ ✓ tests/db/voting.test.ts > organizer permissions > only the organizer can mint invite codes 65ms
+ ✓ tests/db/voting.test.ts > organizer permissions > publish_election validates the ballot 105ms
+ ✓ tests/db/voting.test.ts > election time zone > accepts IANA zones the organizer picks 173ms
+ ✓ tests/db/voting.test.ts > election time zone > rejects unknown or non-IANA zone names 69ms
+ ✓ tests/db/voting.test.ts > election time zone > lets the organizer change the zone of a draft, not a published election 103ms
  Test Files  2 passed (2)
-      Tests  36 passed (36)
+      Tests  42 passed (42)
