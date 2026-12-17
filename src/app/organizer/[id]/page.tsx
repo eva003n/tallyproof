@@ -7,23 +7,25 @@ import { PageSkeleton } from '@/components/Skeleton';
 import { isConfigured } from '@/lib/env';
 import { supabaseServer } from '@/lib/supabase/server';
 import type { Election } from '@/lib/election';
+import { listOrganizerElections } from '@/lib/lists';
+import { PAGE_SIZE, parsePage } from '@/lib/pagination';
 import { ElectionBuilder } from './ElectionBuilder';
 import { OrganizerUser } from '../OrganizerUser';
 
 export const metadata: Metadata = { title: 'Edit election' };
 
-export default function ElectionPage({ params }: PageProps<'/organizer/[id]'>) {
+export default function ElectionPage({ params, searchParams }: PageProps<'/organizer/[id]'>) {
   return (
     <>
       <SiteHeader active="organizer" aside={<Suspense fallback={null}><OrganizerUser /></Suspense>} />
       <Suspense fallback={<PageSkeleton />}>
-        <Builder params={params} />
+        <Builder params={params} searchParams={searchParams} />
       </Suspense>
     </>
   );
 }
 
-async function Builder({ params }: { params: PageProps<'/organizer/[id]'>['params'] }) {
+async function Builder({ params, searchParams }: Pick<PageProps<'/organizer/[id]'>, 'params' | 'searchParams'>) {
   const { id } = await params;
   if (!isConfigured) return <main className="page"><NotConfigured /></main>;
   const supabase = await supabaseServer();
@@ -32,6 +34,7 @@ async function Builder({ params }: { params: PageProps<'/organizer/[id]'>['param
 
   const { data: election } = await supabase.from('elections').select('*').eq('id', id).eq('organizer_id', user.id).maybeSingle<Election>();
   if (!election) notFound();
-  const { data: mine } = await supabase.from('elections').select('id,title,status,starts_at,ends_at,sealed').eq('organizer_id', user.id).order('created_at', { ascending: false });
-  return <ElectionBuilder initial={election} elections={(mine ?? []) as Election[]} />;
+  const { data: mine } = await listOrganizerElections(supabase, user.id, parsePage((await searchParams).page));
+  const empty = { items: [], page: 1, pageSize: PAGE_SIZE, total: 0, totalPages: 1 };
+  return <ElectionBuilder key={election.id} initial={election} elections={mine ?? empty} />;
 }

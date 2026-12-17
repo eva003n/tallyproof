@@ -1,6 +1,6 @@
 'use client';
 import Link from 'next/link';
-import { useCallback, useEffect, useMemo, useState, type FormEvent } from 'react';
+import { useCallback, useEffect, useState, type FormEvent } from 'react';
 import { useRouter } from 'next/navigation';
 import { supabaseBrowser } from '@/lib/supabase/browser';
 import { isoToLocalInput, localInputToIso } from '@/lib/datetime';
@@ -8,12 +8,13 @@ import { formatDateTime, windowState, type Candidate, type Election, type Eligib
 import { StatusChip } from '@/components/StatusChip';
 import { TimeZoneSelect } from '@/components/TimeZoneSelect';
 import { DEFAULT_TIME_ZONE, timeZoneAbbr } from '@/lib/timezones';
-
-type InviteCode = { id: string; code: string; redeemed_at: string | null; revoked: boolean; redeemed_by: string | null };
+import { Pagination } from '@/components/Pagination';
+import type { Paginated } from '@/lib/pagination';
+import type { InviteCode } from '@/lib/lists';
 
 const initials = (name: string) => name.split(/\s+/).filter(Boolean).slice(0, 2).map((w) => w[0]!.toUpperCase()).join('');
 
-export function ElectionBuilder({ initial, elections }: { initial: Election; elections: Election[] }) {
+export function ElectionBuilder({ initial, elections }: { initial: Election; elections: Paginated<Election> }) {
   const router = useRouter();
   const supabase = supabaseBrowser();
   const [election, setElection] = useState(initial);
@@ -30,7 +31,6 @@ export function ElectionBuilder({ initial, elections }: { initial: Election; ele
   // Times in the inputs are wall-clock times in the selected zone; changing the zone keeps them.
   const tz = details.timezone;
   const [positions, setPositions] = useState<PositionWithCandidates[]>([]);
-  const [codes, setCodes] = useState<InviteCode[]>([]);
   const [allowlist, setAllowlist] = useState('');
   const [busy, setBusy] = useState<string | null>(null);
   const [flash, setFlash] = useState<{ kind: 'ok' | 'error'; text: string } | null>(null);
@@ -46,22 +46,19 @@ export function ElectionBuilder({ initial, elections }: { initial: Election; ele
     details.sealed !== election.sealed;
 
   const fetchAll = useCallback(async () => {
-    const [{ data: pos }, { data: cands }, { data: codeRows }, { data: allow }] = await Promise.all([
+    const [{ data: pos }, { data: cands }, { data: allow }] = await Promise.all([
       supabase.from('positions').select('*').eq('election_id', initial.id).order('sort').order('created_at'),
       supabase.from('candidates').select('*').eq('election_id', initial.id).order('sort').order('created_at'),
-      supabase.from('invite_codes').select('id,code,redeemed_at,revoked,redeemed_by').eq('election_id', initial.id).order('created_at'),
       supabase.from('allowlist').select('email').eq('election_id', initial.id).order('email'),
     ]);
     return {
       positions: (pos ?? []).map((p) => ({ ...p, candidates: (cands ?? []).filter((c: Candidate) => c.position_id === p.id) })) as PositionWithCandidates[],
-      codes: (codeRows ?? []) as InviteCode[],
       allowlist: (allow ?? []).map((a: { email: string }) => a.email).join('\n'),
     };
   }, [supabase, initial.id]);
 
   const apply = useCallback((d: Awaited<ReturnType<typeof fetchAll>>) => {
     setPositions(d.positions);
-    setCodes(d.codes);
     setAllowlist(d.allowlist);
   }, []);
 
@@ -115,6 +112,7 @@ export function ElectionBuilder({ initial, elections }: { initial: Election; ele
 
   const voterLink = typeof window === 'undefined' ? `/e/${election.id}` : `${window.location.origin}/e/${election.id}`;
   const state = windowState(election);
+  const sidebarQuery = elections.page > 1 ? `?page=${elections.page}` : ''; // keep the sidebar on its page
 
   return (
     <main className="page">
@@ -122,12 +120,14 @@ export function ElectionBuilder({ initial, elections }: { initial: Election; ele
         <aside>
           <h2 className="section-label">Your elections</h2>
           <Link href="/organizer" className="btn btn-dashed">+ New election</Link>
-          {elections.map((e) => (
-            <Link key={e.id} href={`/organizer/${e.id}`} className="election-link" aria-current={e.id === election.id ? 'page' : undefined}>
+          {elections.items.map((e) => (
+            <Link key={e.id} href={`/organizer/${e.id}${sidebarQuery}`} className="election-link" aria-current={e.id === election.id ? 'page' : undefined}>
               <div className="title">{e.id === election.id ? election.title : e.title}</div>
               <div className="meta"><StatusChip election={e.id === election.id ? election : e} state={windowState(e)} /></div>
             </Link>
           ))}
+          <Pagination compact page={elections.page} totalPages={elections.totalPages} label="Your election pages"
+            hrefFor={(p) => `/organizer/${election.id}${p === 1 ? '' : `?page=${p}`}`} />
         </aside>
 
         <section>
@@ -200,7 +200,7 @@ export function ElectionBuilder({ initial, elections }: { initial: Election; ele
               <button type="button" aria-pressed={details.mode === 'allowlist'} disabled={!isDraft} onClick={() => setDetails({ ...details, mode: 'allowlist' })}>Email allowlist</button>
             </div>
             {details.mode === 'invite_code' ? (
-              <InviteCodes electionId={election.id} codes={codes} reload={load} run={run} busy={busy} timeZone={savedTz} />
+              <InviteCodes electionId={election.id} run={run} busy={busy} timeZone={savedTz} />
             ) : (
               <div className="stack">
                 <label className="field">Approved emails (one per line)
@@ -335,20 +335,40 @@ function PositionsCard({ electionId, positions, editable, reload, run }: {
   );
 }
 
-function InviteCodes({ electionId, codes, reload, run, busy, timeZone }: {
-  electionId: string; codes: InviteCode[]; reload: () => Promise<void>; run: Runner; busy: string | null; timeZone: string;
+type CodePage = Paginated<InviteCode> & { redeemed: number };
+
+function InviteCodes({ electionId, run, busy, timeZone }: {
+  electionId: string; run: Runner; busy: string | null; timeZone: string;
 }) {
   const supabase = supabaseBrowser();
   const [count, setCount] = useState(50);
-  const used = useMemo(() => codes.filter((c) => c.redeemed_at).length, [codes]);
+  const [page, setPage] = useState(1);
+  const [data, setData] = useState<CodePage | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState<string | null>(null);
+  const [version, setVersion] = useState(0); // bump to refetch the current page
 
-  function exportCsv() {
-    const rows = ['code,status,redeemed_at', ...codes.map((c) => `${c.code},${c.revoked ? 'revoked' : c.redeemed_at ? 'used' : 'unused'},${c.redeemed_at ?? ''}`)];
-    const url = URL.createObjectURL(new Blob([rows.join('\n')], { type: 'text/csv' }));
-    const a = Object.assign(document.createElement('a'), { href: url, download: `invite-codes-${electionId.slice(0, 8)}.csv` });
-    a.click();
-    URL.revokeObjectURL(url);
-  }
+  const fetchPage = useCallback(async (p: number): Promise<CodePage> => {
+    const res = await fetch(`/api/elections/${electionId}/invite-codes?page=${p}`, { cache: 'no-store' });
+    const body = await res.json();
+    if (!res.ok) throw new Error(body.message ?? 'Could not load invite codes.');
+    return body as CodePage;
+  }, [electionId]);
+
+  useEffect(() => {
+    let live = true;
+    fetchPage(page)
+      .then((d) => { if (!live) return; setData(d); setLoadError(null); if (d.page !== page) setPage(d.page); })
+      .catch((e: Error) => { if (live) setLoadError(e.message); })
+      .finally(() => { if (live) setLoading(false); });
+    return () => { live = false; };
+  }, [fetchPage, page, version]);
+
+  function goTo(p: number) { setLoading(true); setPage(p); }
+  function refresh(p = page) { setLoading(true); if (p !== page) setPage(p); else setVersion((v) => v + 1); }
+
+  const total = data?.total ?? 0;
+  const codes = data?.items ?? [];
 
   return (
     <div className="stack">
@@ -358,31 +378,37 @@ function InviteCodes({ electionId, codes, reload, run, busy, timeZone }: {
         </label>
         <button className="btn btn-dark" disabled={busy !== null} onClick={() => run('gen', async () => {
           const r = await supabase.rpc('generate_invite_codes', { p_election: electionId, p_count: count });
-          await reload();
+          refresh(1); // newest codes are listed first
           return r;
         }, `Generated ${count} codes.`)}>{busy === 'gen' ? 'Generating…' : 'Generate codes'}</button>
-        <button className="btn" onClick={exportCsv} disabled={codes.length === 0}>Export CSV</button>
-        <span className="muted" style={{ fontSize: 13 }}>{codes.length} codes · {used} redeemed</span>
+        {total > 0
+          ? <a className="btn" href={`/api/elections/${electionId}/invite-codes?format=csv`} download>Export CSV</a>
+          : <button className="btn" disabled>Export CSV</button>}
+        <span className="muted" style={{ fontSize: 13 }}>{total} codes · {data?.redeemed ?? 0} redeemed</span>
       </div>
-      {codes.length > 0 ? (
-        <div className="table-wrap">
+      {loadError ? <p role="alert" className="alert error">{loadError}</p> : null}
+      {data && codes.length > 0 ? (
+        <div className="table-wrap" aria-busy={loading}>
           <table className="table">
             <thead><tr><th scope="col" style={{ width: '38%' }}>Code</th><th scope="col" style={{ width: '22%' }}>Status</th><th scope="col" style={{ width: '25%' }}>Redeemed</th><th scope="col" style={{ width: '15%' }}><span className="sr-only">Action</span></th></tr></thead>
-            <tbody>
-              {codes.slice(0, 100).map((c) => (
+            <tbody style={{ opacity: loading ? 0.6 : 1 }}>
+              {codes.map((c) => (
                 <tr key={c.id}>
                   <td className="mono">{c.code}</td>
                   <td>{c.revoked ? <span className="chip chip-danger">Revoked</span> : c.redeemed_at ? <span className="chip chip-closed">Used</span> : <span className="chip chip-live">Unused</span>}</td>
                   <td className="muted">{c.redeemed_at ? formatDateTime(c.redeemed_at, timeZone) : '—'}</td>
                   <td>{!c.revoked ? (
                     <button className="btn btn-danger" style={{ minHeight: 34, padding: '0 10px', fontSize: 13 }}
-                      onClick={() => run('rev', async () => { const r = await supabase.from('invite_codes').update({ revoked: true }).eq('id', c.id); await reload(); return r; })}>Revoke</button>
+                      onClick={() => run('rev', async () => { const r = await supabase.from('invite_codes').update({ revoked: true }).eq('id', c.id); refresh(); return r; })}>Revoke</button>
                   ) : null}</td>
                 </tr>
               ))}
             </tbody>
           </table>
-          {codes.length > 100 ? <p className="muted" style={{ fontSize: 13, marginTop: 8 }}>Showing the first 100 — export CSV for all {codes.length}.</p> : null}
+          <p className="muted" style={{ fontSize: 13, marginTop: 8 }}>
+            Showing {(data.page - 1) * data.pageSize + 1}–{(data.page - 1) * data.pageSize + codes.length} of {total}. Export CSV for every code.
+          </p>
+          <Pagination page={data.page} totalPages={data.totalPages} label="Invite code pages" onPage={goTo} disabled={loading} />
         </div>
       ) : null}
     </div>

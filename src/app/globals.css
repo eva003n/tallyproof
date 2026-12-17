@@ -196,3 +196,11 @@ textarea.input { padding: 10px 12px; min-height: 96px; resize: vertical; }
 .hero p { color: var(--nav-fg); font-size: clamp(16px, 2.4vw, 19px); max-width: 58ch; }
 .footer { border-top: 1px solid var(--line); }
 .footer-inner { max-width: 1200px; margin: 0 auto; padding: 20px var(--pad-x); font-size: 13px; color: var(--muted); display: flex; flex-wrap: wrap; gap: 8px 24px; justify-content: space-between; }
+
+/* Pagination (10 items per page) */
+.pager { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; justify-content: center; margin-top: 16px; }
+.pager-btn { min-height: 38px; min-width: 38px; padding: 0 12px; font-size: 14px; }
+.pager-btn.current { background: var(--accent); border-color: var(--accent); color: #fff; cursor: default; }
+.pager-btn[aria-disabled='true'] { opacity: 0.45; cursor: not-allowed; }
+.pager-gap { color: var(--muted); padding: 0 2px; }
+.pager-status { font-size: 14px; color: var(--muted); padding: 0 6px; }

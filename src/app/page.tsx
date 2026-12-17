@@ -4,10 +4,13 @@ import { SiteFooter, SiteHeader } from '@/components/SiteHeader';
 import { StatusChip } from '@/components/StatusChip';
 import { NotConfigured } from '@/components/NotConfigured';
 import { isConfigured } from '@/lib/env';
-import { formatWindow, windowState, type Election } from '@/lib/election';
+import { formatWindow, windowState } from '@/lib/election';
+import { listPublishedElections } from '@/lib/lists';
+import { parsePage } from '@/lib/pagination';
+import { Pagination } from '@/components/Pagination';
 import { supabaseServer } from '@/lib/supabase/server';
 
-export default function Home() {
+export default function Home({ searchParams }: PageProps<'/'>) {
   return (
     <>
       <SiteHeader active="elections" />
@@ -27,7 +30,7 @@ export default function Home() {
       <main className="page">
         <h2 className="section-label">Published elections</h2>
         <Suspense fallback={<div className="card" aria-busy="true"><p className="muted">Loading elections…</p></div>}>
-          <ElectionList />
+          <ElectionList searchParams={searchParams} />
         </Suspense>
       </main>
       <SiteFooter />
@@ -35,18 +38,19 @@ export default function Home() {
   );
 }
 
-async function ElectionList() {
+async function ElectionList({ searchParams }: { searchParams: PageProps<'/'>['searchParams'] }) {
   if (!isConfigured) return <NotConfigured />;
+  const page = parsePage((await searchParams).page);
   const supabase = await supabaseServer();
-  const { data } = await supabase.from('elections').select('*').eq('status', 'published').order('starts_at', { ascending: false }).limit(50);
-  const elections = (data ?? []) as Election[];
-  if (elections.length === 0) {
+  const { data: list } = await listPublishedElections(supabase, page);
+  if (!list || list.items.length === 0) {
     return <div className="card"><p className="muted">No published elections yet. Organizers can create one from the console.</p></div>;
   }
   const now = new Date();
   return (
-    <div className="grid-2">
-      {elections.map((e) => {
+    <>
+      <div className="grid-2">
+      {list.items.map((e) => {
         const state = windowState(e, now);
         return (
           <article key={e.id} className="card tight">
@@ -63,6 +67,8 @@ async function ElectionList() {
           </article>
         );
       })}
-    </div>
+      </div>
+      <Pagination page={list.page} totalPages={list.totalPages} label="Published election pages" hrefFor={(p) => (p === 1 ? '/' : `/?page=${p}`)} />
+    </>
   );
 }

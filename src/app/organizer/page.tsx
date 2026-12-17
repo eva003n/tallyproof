@@ -7,32 +7,35 @@ import { NotConfigured } from '@/components/NotConfigured';
 import { PageSkeleton } from '@/components/Skeleton';
 import { isConfigured } from '@/lib/env';
 import { supabaseServer } from '@/lib/supabase/server';
-import { formatWindow, windowState, type Election } from '@/lib/election';
+import { formatWindow, windowState } from '@/lib/election';
+import { listOrganizerElections } from '@/lib/lists';
+import { parsePage } from '@/lib/pagination';
+import { Pagination } from '@/components/Pagination';
 import { StatusChip } from '@/components/StatusChip';
 import { NewElectionForm } from './NewElectionForm';
 import { OrganizerUser } from './OrganizerUser';
 
 export const metadata: Metadata = { title: 'Organizer console' };
 
-export default function OrganizerHome() {
+export default function OrganizerHome({ searchParams }: PageProps<'/organizer'>) {
   return (
     <>
       <SiteHeader active="organizer" aside={<Suspense fallback={null}><OrganizerUser /></Suspense>} />
       <Suspense fallback={<PageSkeleton />}>
-        <OrganizerElections />
+        <OrganizerElections searchParams={searchParams} />
       </Suspense>
     </>
   );
 }
 
-async function OrganizerElections() {
+async function OrganizerElections({ searchParams }: { searchParams: PageProps<'/organizer'>['searchParams'] }) {
   if (!isConfigured) return <main className="page"><NotConfigured /></main>;
   const supabase = await supabaseServer();
   const { data: { user } } = await supabase.auth.getUser();
   if (!user || user.is_anonymous) redirect('/login?next=/organizer');
 
-  const { data } = await supabase.from('elections').select('*').eq('organizer_id', user.id).order('created_at', { ascending: false });
-  const elections = (data ?? []) as Election[];
+  const { data: list } = await listOrganizerElections(supabase, user.id, parsePage((await searchParams).page));
+  const elections = list?.items ?? [];
   const now = new Date();
 
   return (
@@ -58,6 +61,7 @@ async function OrganizerElections() {
               ))}
             </div>
           )}
+          {list ? <Pagination page={list.page} totalPages={list.totalPages} label="Your election pages" hrefFor={(p) => (p === 1 ? '/organizer' : `/organizer?page=${p}`)} /> : null}
         </section>
         <aside>
           <NewElectionForm />

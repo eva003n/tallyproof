@@ -31,3 +31,11 @@ export async function supabaseServer(): Promise<SupabaseClient> {
     },
   });
 }
+
+/** The signed-in user for this request (cookie session or Bearer token), or null. */
+export async function currentUser(supabase: SupabaseClient) {
+  const auth = (await headers()).get('authorization');
+  const token = auth?.toLowerCase().startsWith('bearer ') ? auth.slice(7).trim() : undefined;
+  const { data: { user } } = await supabase.auth.getUser(token);
+  return user;
+}
