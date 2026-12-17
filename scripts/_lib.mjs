@@ -2,10 +2,14 @@
 import { createClient } from '@supabase/supabase-js';
 import { randomBytes } from 'node:crypto';
 
+/** The env file this script was started with (node --env-file=…), for messages. */
+export const envFile = () =>
+  process.execArgv.map((a) => a.match(/^--env-file(?:-if-exists)?=(.+)$/)?.[1]).filter(Boolean).at(-1) ?? 'your env file';
+
 export function env(name, { optional = false } = {}) {
   const v = process.env[name];
   if (!v && !optional) {
-    console.error(`Missing ${name}. Add it to .env.local (see .env.example).`);
+    console.error(`Missing ${name}. Add it to ${envFile()} (see .env.example).`);
     process.exit(1);
   }
   return v;

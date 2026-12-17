@@ -1,0 +1,108 @@
+{
+  "envFile": ".env.prod",
+  "target": "https://tallyproof-amber.vercel.app",
+  "ranAt": "2026-12-17T18:42:13.613Z",
+  "passed": 15,
+  "total": 15,
+  "results": [
+    {
+      "name": "voter redeems a single-use invite code",
+      "pass": true
+    },
+    {
+      "name": "5 simultaneous submissions from one voter → exactly 1 accepted",
+      "pass": true,
+      "detail": [
+        409,
+        409,
+        201,
+        409,
+        409
+      ]
+    },
+    {
+      "name": "…and the other 4 are rejected by the unique constraint (409 / 23505)",
+      "pass": true,
+      "detail": [
+        409,
+        409,
+        201,
+        409,
+        409
+      ]
+    },
+    {
+      "name": "vote rows = 1 ballot × 2 positions (never doubled)",
+      "pass": true,
+      "detail": {
+        "count": 2
+      }
+    },
+    {
+      "name": "a used invite code cannot be redeemed again",
+      "pass": true,
+      "detail": "TPE02"
+    },
+    {
+      "name": "ineligible voter is rejected (403 / TPE01)",
+      "pass": true,
+      "detail": 403
+    },
+    {
+      "name": "ballot after the window closed → 403 / TPW01",
+      "pass": true,
+      "detail": 403
+    },
+    {
+      "name": "ballot before the window opens → 403 / TPW01",
+      "pass": true,
+      "detail": 403
+    },
+    {
+      "name": "sealed results refused for the voter while open (403 / TPS01)",
+      "pass": true,
+      "detail": 403
+    },
+    {
+      "name": "sealed results refused for the organizer while open (403 / TPS01)",
+      "pass": true,
+      "detail": 403
+    },
+    {
+      "name": "organizer cannot read votes directly",
+      "pass": true,
+      "detail": "42501"
+    },
+    {
+      "name": "organizer cannot read ballot_casts directly",
+      "pass": true,
+      "detail": "42501"
+    },
+    {
+      "name": "organizer cannot read vote_participation directly",
+      "pass": true,
+      "detail": "42501"
+    },
+    {
+      "name": "receipt hash is found in the public ledger",
+      "pass": true,
+      "detail": {
+        "hash": "4d13d73f8264a21d2c10ee567e2f3775ebfbce3cf80200695639bbe497b60795"
+      }
+    },
+    {
+      "name": "receipt lookup reveals no voter or candidate",
+      "pass": true,
+      "detail": {
+        "fields": [
+          "found",
+          "electionId",
+          "electionTitle",
+          "recordedAt",
+          "ledgerPosition",
+          "ledgerSize"
+        ]
+      }
+    }
+  ]
+}

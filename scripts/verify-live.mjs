@@ -1,17 +1,23 @@
 #!/usr/bin/env node
 // Acceptance checks against a REAL Supabase project (and optionally the deployed app).
 //
-//   node --env-file=.env.local scripts/verify-live.mjs                 # races RPC calls over PostgREST
-//   BASE_URL=https://your-app.vercel.app node --env-file=.env.local scripts/verify-live.mjs   # races HTTP POSTs to the app
+//   pnpm verify:local         # .env.local → races HTTP POSTs to the local app (run `pnpm dev` first)
+//   pnpm verify:live          # .env.prod  → races HTTP POSTs to the live site
+//   pnpm verify:local --rpc   # skip the app: race RPC calls straight at Supabase (PostgREST)
+//
+// The app URL is BASE_URL if set, otherwise NEXT_PUBLIC_SITE_URL from the env file.
 //
 // Proves: (1) two simultaneous duplicate votes → exactly one succeeds, the other is
 // rejected atomically by the DB; (2) votes outside the window → 403; (3) sealed /
 // direct tally reads are refused; (4) receipt lookup works without leaking choices.
 // Writes evidence to docs/evidence/.
 import { writeFileSync, mkdirSync } from 'node:fs';
-import { admin, env, makeElection, makeUser, nonce } from './_lib.mjs';
+import { admin, env, envFile, makeElection, makeUser, nonce } from './_lib.mjs';
 
-const BASE_URL = env('BASE_URL', { optional: true })?.replace(/\/$/, '');
+const BASE_URL = process.argv.includes('--rpc')
+  ? undefined
+  : (env('BASE_URL', { optional: true }) ?? env('NEXT_PUBLIC_SITE_URL', { optional: true }))?.replace(/\/$/, '');
+console.log(`Using ${envFile()} → Supabase ${env('NEXT_PUBLIC_SUPABASE_URL')}`);
 const results = [];
 const check = (name, pass, detail) => {
   results.push({ name, pass, detail });
@@ -115,6 +121,6 @@ const passed = results.filter((r) => r.pass).length;
 console.log(`\n${passed}/${results.length} checks passed`);
 mkdirSync('docs/evidence', { recursive: true });
 const file = `docs/evidence/verify-live-${new Date().toISOString().replace(/[:.]/g, '-')}.json`;
-writeFileSync(file, JSON.stringify({ target: BASE_URL ?? 'supabase-rpc', ranAt: new Date().toISOString(), passed, total: results.length, results }, null, 2));
+writeFileSync(file, JSON.stringify({ envFile: envFile(), target: BASE_URL ?? 'supabase-rpc', ranAt: new Date().toISOString(), passed, total: results.length, results }, null, 2));
 console.log(`Evidence written to ${file}`);
 process.exit(passed === results.length ? 0 : 1);

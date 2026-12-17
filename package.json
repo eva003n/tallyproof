@@ -6,13 +6,16 @@
     "dev": "next dev",
     "build": "next build",
     "start": "next start",
+    "build:live": "node --env-file=.env.prod scripts/check-env.mjs && node --env-file=.env.prod node_modules/next/dist/bin/next build",
+    "start:live": "node --env-file=.env.prod scripts/check-env.mjs && node --env-file=.env.prod node_modules/next/dist/bin/next start",
     "lint": "eslint",
     "typecheck": "next typegen && tsc --noEmit",
     "test": "vitest run",
     "test:db": "vitest run tests/db",
-    "verify:live": "node --env-file=.env.local scripts/verify-live.mjs",
-    "seed:demo": "node --env-file=.env.local scripts/seed-demo.mjs",
-    "design:screenshots": "node tools/design-snapshots/render.mjs"
+    "verify:local": "node --env-file=.env.local scripts/verify-live.mjs",
+    "verify:live": "node --env-file=.env.prod scripts/verify-live.mjs",
+    "seed:local": "node --env-file=.env.local scripts/seed-demo.mjs",
+    "seed:live": "node --env-file=.env.prod scripts/seed-demo.mjs"
   },
   "dependencies": {
     "@fontsource/ibm-plex-mono": "^5.3.2",

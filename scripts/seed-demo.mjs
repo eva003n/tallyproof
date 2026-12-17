@@ -1,13 +1,17 @@
 #!/usr/bin/env node
 // Seeds a demo organizer + open election with the candidates from the design.
-//   node --env-file=.env.local scripts/seed-demo.mjs
+//   pnpm seed:local   (node --env-file=.env.local scripts/seed-demo.mjs)
+//   pnpm seed:live    (node --env-file=.env.prod scripts/seed-demo.mjs) → writes to the LIVE project
+// Links are printed with NEXT_PUBLIC_SITE_URL from that file.
 // Prints the organizer login, the voter link and 10 invite codes.
-import { admin, env, userClient } from './_lib.mjs';
+import { admin, env, envFile, userClient } from './_lib.mjs';
 import { randomBytes } from 'node:crypto';
 
 const email = env('DEMO_ORGANIZER_EMAIL', { optional: true }) ?? 'organizer@tallyproof.test';
 const password = env('DEMO_ORGANIZER_PASSWORD', { optional: true }) ?? randomBytes(12).toString('base64url');
 const site = (env('NEXT_PUBLIC_SITE_URL', { optional: true }) ?? 'http://localhost:3000').replace(/\/$/, '');
+
+console.log(`Using ${envFile()} → ${env('NEXT_PUBLIC_SUPABASE_URL')} (site ${site})\n`);
 
 const a = admin();
 const { data: list } = await a.auth.admin.listUsers({ perPage: 1000 });

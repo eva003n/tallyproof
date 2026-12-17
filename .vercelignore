@@ -1,2 +1,6 @@
 # local-only scripts: kept in git, never deployed
 /scripts/
+
+# never upload env files (the vercel CLI ignores .gitignore when this file exists)
+.env*
+!.env.example
