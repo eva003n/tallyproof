@@ -4,6 +4,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { supabaseBrowser } from '@/lib/supabase/browser';
 import { formatDuration, formatWindow, groupResults, hourlyBuckets, windowState, type Election, type ResultRow } from '@/lib/election';
 import { downloadCertifiedResultsPdf } from '@/lib/pdf';
+import { DEFAULT_TIME_ZONE, timeZoneAbbr } from '@/lib/timezones';
 import { DownloadIcon, LockIcon } from '@/components/Icons';
 import { useNow } from '@/components/useNow';
 
@@ -113,7 +114,7 @@ export function LiveDashboard({ election }: { election: Election }) {
       </section>
 
       <section className="card tight" style={{ gap: 16 }}>
-        <h2 style={{ fontSize: 18 }}>Ballots cast per hour <span className="muted" style={{ fontWeight: 400, fontSize: 14 }}>({election.timezone === 'Asia/Karachi' ? 'PKT' : election.timezone})</span></h2>
+        <h2 style={{ fontSize: 18 }}>Ballots cast per hour <span className="muted" style={{ fontWeight: 400, fontSize: 14 }}>({timeZoneAbbr(election.timezone || DEFAULT_TIME_ZONE, new Date(election.starts_at))})</span></h2>
         <div>
           <div className="bars" role="img" aria-label={`Ballots per hour: ${buckets.map((b) => `${b.label}:00 ${b.count}`).join(', ')}`}>
             {buckets.map((b, i) => (

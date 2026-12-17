@@ -1,3 +1,5 @@
+import { DEFAULT_TIME_ZONE, timeZoneAbbr } from './timezones';
+
 export type EligibilityMode = 'invite_code' | 'allowlist';
 
 export type Election = {
@@ -48,17 +50,17 @@ export function formatDuration(ms: number): string {
   return `${m}m`;
 }
 
-export function formatDateTime(iso: string, timeZone = 'Asia/Karachi'): string {
+export function formatDateTime(iso: string, timeZone = DEFAULT_TIME_ZONE): string {
   return new Intl.DateTimeFormat('en-GB', {
     day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit', timeZone,
   }).format(new Date(iso));
 }
 
 export function formatWindow(e: Pick<Election, 'starts_at' | 'ends_at' | 'timezone'>): string {
-  const tz = e.timezone || 'Asia/Karachi';
+  const tz = e.timezone || DEFAULT_TIME_ZONE;
   const day = (iso: string) => new Intl.DateTimeFormat('en-GB', { day: 'numeric', month: 'short', year: 'numeric', timeZone: tz }).format(new Date(iso));
   const time = (iso: string) => new Intl.DateTimeFormat('en-GB', { hour: '2-digit', minute: '2-digit', timeZone: tz }).format(new Date(iso));
-  const label = tz === 'Asia/Karachi' ? 'PKT' : tz;
+  const label = timeZoneAbbr(tz, new Date(e.starts_at));
   return day(e.starts_at) === day(e.ends_at)
     ? `${day(e.starts_at)} · ${time(e.starts_at)}–${time(e.ends_at)} ${label}`
     : `${day(e.starts_at)} ${time(e.starts_at)} – ${day(e.ends_at)} ${time(e.ends_at)} ${label}`;
@@ -87,6 +89,6 @@ export function hourlyBuckets(e: Pick<Election, 'starts_at' | 'ends_at' | 'timez
     const i = Math.floor((new Date(t).getTime() - start) / 3_600_000);
     if (i >= 0 && i < hours) counts[i] += 1;
   }
-  const fmt = new Intl.DateTimeFormat('en-GB', { hour: '2-digit', hour12: false, timeZone: e.timezone || 'Asia/Karachi' });
+  const fmt = new Intl.DateTimeFormat('en-GB', { hour: '2-digit', hour12: false, timeZone: e.timezone || DEFAULT_TIME_ZONE });
   return counts.map((count, i) => ({ label: fmt.format(new Date(start + i * 3_600_000)), count }));
 }

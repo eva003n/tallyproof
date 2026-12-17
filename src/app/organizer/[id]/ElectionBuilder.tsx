@@ -6,6 +6,8 @@ import { supabaseBrowser } from '@/lib/supabase/browser';
 import { isoToLocalInput, localInputToIso } from '@/lib/datetime';
 import { formatDateTime, windowState, type Candidate, type Election, type EligibilityMode, type PositionWithCandidates } from '@/lib/election';
 import { StatusChip } from '@/components/StatusChip';
+import { TimeZoneSelect } from '@/components/TimeZoneSelect';
+import { DEFAULT_TIME_ZONE, timeZoneAbbr } from '@/lib/timezones';
 
 type InviteCode = { id: string; code: string; redeemed_at: string | null; revoked: boolean; redeemed_by: string | null };
 
@@ -15,15 +17,18 @@ export function ElectionBuilder({ initial, elections }: { initial: Election; ele
   const router = useRouter();
   const supabase = supabaseBrowser();
   const [election, setElection] = useState(initial);
-  const tz = election.timezone || 'Asia/Karachi';
+  const savedTz = election.timezone || DEFAULT_TIME_ZONE;
   const [details, setDetails] = useState({
     title: initial.title,
     description: initial.description,
-    startsAt: isoToLocalInput(initial.starts_at, tz),
-    endsAt: isoToLocalInput(initial.ends_at, tz),
+    timezone: initial.timezone || DEFAULT_TIME_ZONE,
+    startsAt: isoToLocalInput(initial.starts_at, initial.timezone || DEFAULT_TIME_ZONE),
+    endsAt: isoToLocalInput(initial.ends_at, initial.timezone || DEFAULT_TIME_ZONE),
     mode: initial.eligibility_mode as EligibilityMode,
     sealed: initial.sealed,
   });
+  // Times in the inputs are wall-clock times in the selected zone; changing the zone keeps them.
+  const tz = details.timezone;
   const [positions, setPositions] = useState<PositionWithCandidates[]>([]);
   const [codes, setCodes] = useState<InviteCode[]>([]);
   const [allowlist, setAllowlist] = useState('');
@@ -34,6 +39,7 @@ export function ElectionBuilder({ initial, elections }: { initial: Election; ele
   const dirty =
     details.title !== election.title ||
     details.description !== election.description ||
+    details.timezone !== savedTz ||
     localInputToIso(details.startsAt, tz) !== new Date(election.starts_at).toISOString() ||
     localInputToIso(details.endsAt, tz) !== new Date(election.ends_at).toISOString() ||
     details.mode !== election.eligibility_mode ||
@@ -84,6 +90,7 @@ export function ElectionBuilder({ initial, elections }: { initial: Election; ele
         description: details.description,
         starts_at: localInputToIso(details.startsAt, tz),
         ends_at: localInputToIso(details.endsAt, tz),
+        timezone: tz,
         eligibility_mode: details.mode,
         sealed: details.sealed,
       }).eq('id', election.id).select('*').single();
@@ -169,14 +176,14 @@ export function ElectionBuilder({ initial, elections }: { initial: Election; ele
               <textarea className="input" value={details.description} disabled={!isDraft} onChange={(e) => setDetails({ ...details, description: e.target.value })} />
             </label>
             <div className="grid-auto">
-              <label className="field">Opens
+              <label className="field">Opens ({timeZoneAbbr(tz)})
                 <input className="input" type="datetime-local" value={details.startsAt} disabled={!isDraft} onChange={(e) => setDetails({ ...details, startsAt: e.target.value })} />
               </label>
-              <label className="field">Closes
+              <label className="field">Closes ({timeZoneAbbr(tz)})
                 <input className="input" type="datetime-local" value={details.endsAt} disabled={!isDraft} onChange={(e) => setDetails({ ...details, endsAt: e.target.value })} />
               </label>
               <label className="field">Time zone
-                <select className="input" value={tz} disabled><option value="Asia/Karachi">Asia/Karachi (PKT, UTC+5)</option></select>
+                <TimeZoneSelect value={tz} disabled={!isDraft} onChange={(timezone) => setDetails({ ...details, timezone })} />
               </label>
             </div>
           </div>
@@ -193,7 +200,7 @@ export function ElectionBuilder({ initial, elections }: { initial: Election; ele
               <button type="button" aria-pressed={details.mode === 'allowlist'} disabled={!isDraft} onClick={() => setDetails({ ...details, mode: 'allowlist' })}>Email allowlist</button>
             </div>
             {details.mode === 'invite_code' ? (
-              <InviteCodes electionId={election.id} codes={codes} reload={load} run={run} busy={busy} />
+              <InviteCodes electionId={election.id} codes={codes} reload={load} run={run} busy={busy} timeZone={savedTz} />
             ) : (
               <div className="stack">
                 <label className="field">Approved emails (one per line)
@@ -232,7 +239,7 @@ export function ElectionBuilder({ initial, elections }: { initial: Election; ele
 
           {!isDraft ? (
             <p className="muted" style={{ fontSize: 13 }}>
-              Published {election.published_at ? formatDateTime(election.published_at, tz) : ''}. Published elections are frozen: the window, ballot and settings can no longer change.
+              Published {election.published_at ? formatDateTime(election.published_at, savedTz) : ''}. Published elections are frozen: the window, ballot and settings can no longer change.
             </p>
           ) : null}
         </section>
@@ -328,8 +335,8 @@ function PositionsCard({ electionId, positions, editable, reload, run }: {
   );
 }
 
-function InviteCodes({ electionId, codes, reload, run, busy }: {
-  electionId: string; codes: InviteCode[]; reload: () => Promise<void>; run: Runner; busy: string | null;
+function InviteCodes({ electionId, codes, reload, run, busy, timeZone }: {
+  electionId: string; codes: InviteCode[]; reload: () => Promise<void>; run: Runner; busy: string | null; timeZone: string;
 }) {
   const supabase = supabaseBrowser();
   const [count, setCount] = useState(50);
@@ -366,7 +373,7 @@ function InviteCodes({ electionId, codes, reload, run, busy }: {
                 <tr key={c.id}>
                   <td className="mono">{c.code}</td>
                   <td>{c.revoked ? <span className="chip chip-danger">Revoked</span> : c.redeemed_at ? <span className="chip chip-closed">Used</span> : <span className="chip chip-live">Unused</span>}</td>
-                  <td className="muted">{c.redeemed_at ? formatDateTime(c.redeemed_at) : '—'}</td>
+                  <td className="muted">{c.redeemed_at ? formatDateTime(c.redeemed_at, timeZone) : '—'}</td>
                   <td>{!c.revoked ? (
                     <button className="btn btn-danger" style={{ minHeight: 34, padding: '0 10px', fontSize: 13 }}
                       onClick={() => run('rev', async () => { const r = await supabase.from('invite_codes').update({ revoked: true }).eq('id', c.id); await reload(); return r; })}>Revoke</button>
